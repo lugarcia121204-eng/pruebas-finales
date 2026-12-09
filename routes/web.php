@@ -92,6 +92,9 @@ Route::post('/email/verify/resend', [CurpController::class, 'resendCode'])->name
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/reports/closed-announcements/{announcement}/{stage}/pdf', [\App\Http\Controllers\ClosedAnnouncementReportController::class, 'download'])->middleware('role:Super Admin|Admin|Admin Nacional')->whereNumber('announcement')->where('stage', 'local|national')->name('reports.closed-announcements.pdf');
     Route::get('/reports/closed-announcements', [\App\Http\Controllers\ClosedAnnouncementReportController::class, 'index'])->middleware('role:Super Admin|Admin|Admin Nacional')->name('reports.closed-announcements');
+    Route::patch('/reports/closed-announcements/academic-office-holder', [\App\Http\Controllers\ClosedAnnouncementReportController::class, 'updateAcademicOfficeHolder'])->middleware('role:Super Admin|Admin|Admin Nacional')->name('reports.closed-announcements.academic-office-holder.update');
+    Route::patch('/reports/closed-announcements/academic-office-holder/{entry}', [\App\Http\Controllers\ClosedAnnouncementReportController::class, 'editAcademicOfficeHolder'])->middleware('role:Super Admin|Admin|Admin Nacional')->whereNumber('entry')->name('reports.closed-announcements.academic-office-holder.edit');
+    Route::delete('/reports/closed-announcements/academic-office-holder/{entry}', [\App\Http\Controllers\ClosedAnnouncementReportController::class, 'deleteAcademicOfficeHolder'])->middleware('role:Super Admin|Admin|Admin Nacional')->whereNumber('entry')->name('reports.closed-announcements.academic-office-holder.destroy');
     Route::prefix('institution-chat')->name('institution-chat.')->middleware('role:Admin|Docente')->group(function () {
         Route::get('/socket-session', [\App\Http\Controllers\InstitutionChatController::class, 'socketSession'])->middleware('throttle:120,1')->name('socket-session');
         Route::get('/', [\App\Http\Controllers\InstitutionChatController::class, 'index'])->name('index');
@@ -104,6 +107,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('role:Admin Nacional')->prefix('national-review')->name('national-review.')->group(function () {
         Route::get('/evaluators', [\App\Http\Controllers\NationalEvaluatorController::class, 'index'])->name('evaluators.index');
+        Route::get('/evaluators/create', [\App\Http\Controllers\Admin\EvaluatorRegistrationController::class, 'create'])->name('evaluators.create');
+        Route::post('/evaluators', [\App\Http\Controllers\Admin\EvaluatorRegistrationController::class, 'store'])->name('evaluators.store');
         Route::get('/evaluator-recognitions', [\App\Http\Controllers\NationalEvaluatorRecognitionController::class, 'index'])->name('evaluator-recognitions.index');
         Route::post('/evaluator-recognitions/active', [\App\Http\Controllers\NationalEvaluatorRecognitionController::class, 'toggle'])->name('evaluator-recognitions.toggle');
         Route::get('/dashboard', [\App\Http\Controllers\NationalDashboardController::class, 'administrator'])->name('dashboard');
@@ -188,6 +193,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('dashboard/export', [AdminController::class, 'export'])->name('dashboard.export');
             // Evaluators Management
             Route::get('evaluators', [\App\Http\Controllers\Admin\EvaluatorController::class, 'index'])->name('evaluators.index'); // evaluadores
+            Route::get('evaluators/create', [\App\Http\Controllers\Admin\EvaluatorRegistrationController::class, 'create'])->middleware('role:Admin')->name('evaluators.create');
+            Route::post('evaluators', [\App\Http\Controllers\Admin\EvaluatorRegistrationController::class, 'store'])->middleware('role:Admin')->name('evaluators.store');
             Route::delete('evaluators/{id}', [\App\Http\Controllers\Admin\EvaluatorController::class, 'destroy'])->name('evaluators.destroy');
 
             // Recognitions

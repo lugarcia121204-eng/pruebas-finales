@@ -835,7 +835,7 @@ onMounted(() => {
 }
 </style>
 
-<style scoped>
+y <style scoped>
 .institutional-hero { height:100cqh; min-height:0; aspect-ratio:auto; padding-top:0; }
 .hero-photo { width:100%; height:100%; aspect-ratio:auto; object-fit:cover; object-position:center; }
 .hero-container { width:100%; padding:34px 5%; background:transparent; }

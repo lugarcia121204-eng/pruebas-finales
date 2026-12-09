@@ -12,9 +12,6 @@ import { createInertiaApp } from '@inertiajs/vue3';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { ZiggyVue } from '../../vendor/tightenco/ziggy';
 
-const appName =
-  window.document.getElementsByTagName("title")[0]?.innerText || "Laravel";
-
 const pinia = createPinia();
 // Revalidate the session at the actual history destination. Never replace
 // browser history destinations with a forced home or external redirect.
@@ -27,7 +24,7 @@ window.addEventListener('pageshow', (event) => {
 });
 
 createInertiaApp({
-  title: (title) => `${title} - ${appName}`,
+  title: () => 'Sistema EDD',
   resolve: (name) => {
     const pages = import.meta.glob('./pages/**/*.vue', { eager: true });
     const path = `./pages/${name}.vue`;

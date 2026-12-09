@@ -30,7 +30,7 @@
             }
         </style>
 
-        <title inertia>{{ config('app.name', 'EDD') }}</title>
+        <title inertia>Sistema EDD</title>
 
         <link rel="icon" href="/img/edd-logo.png" type="image/png">
         <link rel="apple-touch-icon" href="/img/edd-logo.png">

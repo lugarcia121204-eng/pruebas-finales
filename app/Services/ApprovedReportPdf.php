@@ -9,23 +9,30 @@ class ApprovedReportPdf extends \setasign\Fpdi\Fpdi
 {
     private array $widths = [150, 150, 100, 40, 40, 40, 40];
     private string $background;
-    private string $signatures;
+    private string $nationalSignatures;
     private string $stage;
     private \Carbon\CarbonInterface $exportedAt;
     private bool $signaturePage = false;
 
-    public function __construct(Announcement $announcement, string $stage, string $scope)
+    private ?string $academicOfficeHolder;
+
+    public function __construct(Announcement $announcement, string $stage, string $scope, ?string $academicOfficeHolder = null)
     {
         parent::__construct('P', 'pt', 'Letter');
         $this->stage = $stage;
+        $this->academicOfficeHolder = $academicOfficeHolder;
         $this->exportedAt = now('America/Mexico_City');
         $this->SetMargins(26, 40, 26);
         $this->SetAutoPageBreak(false);
         $this->AliasNbPages();
-        $this->setSourceFile(resource_path('pdf/acta-resultados-'.($stage === 'local' ? 'local' : 'national').'.pdf'));
+        $background = $stage === 'local' ? 'local' : 'national';
+        $suffix = $this->academicOfficeHolder !== null ? '-titular' : '';
+        $this->setSourceFile(resource_path('pdf/acta-resultados-'.$background.$suffix.'.pdf'));
         $this->background = $this->importPage(1);
-        $this->setSourceFile(resource_path('pdf/acta-resultados-firmas.pdf'));
-        $this->signatures = $this->importPage(1);
+        if ($stage === 'national') {
+            $this->setSourceFile(resource_path('pdf/acta-resultados-firmas'.($suffix ? '-nacional'.$suffix : '').'.pdf'));
+            $this->nationalSignatures = $this->importPage(1);
+        }
         $this->SetTitle($this->encoded('Acta de resultados de evaluación '.($stage === 'local' ? 'local' : 'nacional').' 2026'));
         $this->SetAuthor('Sistema EDD - TecNM');
     }
@@ -37,11 +44,21 @@ class ApprovedReportPdf extends \setasign\Fpdi\Fpdi
 
     public function Header()
     {
+        $tableTop = 40;
         if ($this->PageNo() === 1) {
             $this->useTemplate($this->background, 0, 0, 612, 792);
             $this->exportDateParagraph();
+            $tableTop = 281;
+            if ($this->academicOfficeHolder !== null) {
+                $this->SetFont('Arial', '', 12);
+                $label = 'Persona Titular de la Subdirección Académica: ';
+                foreach ($this->lines($label.$this->academicOfficeHolder, 552) as $index => $line) {
+                    $this->Text(30, 264.912 + $index * 14, $line);
+                    $tableTop = 281 + $index * 14;
+                }
+            }
         }
-        if (!$this->signaturePage) $this->tableHeader($this->PageNo() === 1 ? 281 : 40);
+        if (!$this->signaturePage) $this->tableHeader($tableTop);
     }
 
     private function exportDateParagraph(): void
@@ -120,6 +137,7 @@ class ApprovedReportPdf extends \setasign\Fpdi\Fpdi
             return $evaluations->map(fn ($evaluation) => [
                 'evaluator_id' => $evaluation?->evaluator_id,
                 'evaluator' => $evaluation?->evaluator?->name ?? '—',
+                'can_sign' => $evaluation?->evaluator !== null && in_array($evaluation->status, ['approved', 'rejected'], true),
                 'participant' => $application->user?->name ?? '',
                 'institution' => $application->user?->institution?->name ?? '—',
                 'score' => $evaluation && $evaluation->status !== 'pending' && $evaluation->score !== null
@@ -128,7 +146,61 @@ class ApprovedReportPdf extends \setasign\Fpdi\Fpdi
         })->sortBy([['evaluator', 'asc'], ['participant', 'asc']])->values();
     }
 
-    public function render(Collection $applications): string
+    private function reserveSignatureSpace(float $height): void
+    {
+        if ($this->GetY() + $height > 735) {
+            $this->signaturePage = true;
+            $this->AddPage();
+        }
+    }
+
+    private function signatureLabel(string $label, string $style = ''): void
+    {
+        $this->SetFont('Arial', $style, 9);
+        $this->SetTextColor(0);
+        $this->SetX(26);
+        $this->Cell(560, 12, $this->encoded($label), 0, 1, 'C');
+    }
+
+    private function signatureLine(array $nameLines): void
+    {
+        $this->SetDrawColor(0);
+        $this->SetLineWidth(.4);
+        $this->SetY($this->GetY() + 22);
+        $this->Line(151, $this->GetY(), 461, $this->GetY());
+        $this->SetFont('Arial', '', 9);
+        $this->SetTextColor(0);
+        foreach ($nameLines as $line) {
+            $this->SetX(26);
+            $this->Cell(560, 11, $line, 0, 1, 'C');
+        }
+        $this->SetY($this->GetY() + 6);
+    }
+
+    private function localSignatures(Collection $evaluators): void
+    {
+        $this->SetY($this->GetY() + 22);
+        foreach ($evaluators as $index => $name) {
+            $this->SetFont('Arial', '', 9);
+            $nameLines = $this->lines($name, 540);
+            $previousPage = $this->PageNo();
+            $this->reserveSignatureSpace(40 + count($nameLines) * 11);
+            if ($index === 0 || $this->PageNo() !== $previousPage) {
+                $this->signatureLabel('Firmas de las Personas Evaluadoras', 'B');
+            }
+            $this->signatureLine($nameLines);
+        }
+
+        $this->SetY($this->GetY() + 10);
+        $this->SetFont('Arial', '', 9);
+        $holderLines = $this->lines($this->academicOfficeHolder ?? 'CARLOS MANUEL ASTORGA ZARAGOZA', 540);
+        $this->reserveSignatureSpace(52 + count($holderLines) * 11);
+        $this->signatureLabel('Firma de la Persona Presidente de la Comisión de Evaluación', 'B');
+        $this->signatureLine($holderLines);
+        $this->signatureLabel('Persona Titular de la Subdirección Académica');
+    }
+
+    public function render(Collection $applications, ?Collection $evaluators = null): string
     {
         $this->AddPage();
         $lastEvaluator = null;
@@ -167,13 +239,29 @@ class ApprovedReportPdf extends \setasign\Fpdi\Fpdi
             $this->SetFont('Arial', '', 9);
             $this->Cell(560, 18, $this->encoded('No hay docentes aprobados en esta etapa.'), 0, 1, 'C');
         }
-        $signatureY = $this->GetY() + 22;
-        if ($signatureY + 360 > 735) {
-            $this->signaturePage = true;
-            $this->AddPage();
-            $signatureY = 245;
+        if ($this->stage === 'local') {
+            $this->localSignatures($evaluators ?? $rows->where('can_sign', true)->unique('evaluator_id')->pluck('evaluator'));
+        } else {
+            $signatureY = $this->GetY() + 22;
+            $this->SetFont('Arial', '', 9);
+            $holderLines = $this->academicOfficeHolder === null ? [] : $this->lines($this->academicOfficeHolder, 540);
+            $this->SetY($signatureY);
+            $previousPage = $this->PageNo();
+            $this->reserveSignatureSpace(360 + max(0, count($holderLines) - 1) * 10.4);
+            if ($this->PageNo() !== $previousPage) {
+                $signatureY = 245;
+            }
+            $this->useTemplate($this->nationalSignatures, 0, $signatureY, 612, 360);
+            if ($holderLines !== []) {
+                $this->SetFont('Arial', '', 9);
+                $this->SetTextColor(0);
+                $baseline = $signatureY + 338.612;
+                foreach ([...$holderLines, $this->encoded('Persona Titular de la Subdirección Académica')] as $line) {
+                    $this->Text((612 - $this->GetStringWidth($line)) / 2, $baseline, $line);
+                    $baseline += 10.4;
+                }
+            }
         }
-        $this->useTemplate($this->signatures, 0, $signatureY, 612, 360);
         return $this->Output('S');
     }
 }

@@ -22,6 +22,10 @@ class UpdateUserRequest extends FormRequest
      */
     public function rules(): array
     {
+        $roleNames = \Spatie\Permission\Models\Role::whereIn('id', (array) $this->input('roles', []))->pluck('name');
+        $isNationalAdmin = $roleNames->contains('Admin Nacional');
+        $isLocalAdmin = !$isNationalAdmin && $roleNames->contains('Admin');
+
         return [
             'name'              => 'required|max:255',
             'email'             => 'required|email|max:255',
@@ -29,9 +33,9 @@ class UpdateUserRequest extends FormRequest
             'roles'             => 'required|array',
             'roles.*'           => 'exists:roles,id',
             'institution_id' => [
-                Rule::excludeIf(fn () => \Spatie\Permission\Models\Role::where('name', 'Admin Nacional')->whereIn('id', (array) $this->input('roles', []))->exists()
-                    || !\Spatie\Permission\Models\Role::where('name', 'Admin')->whereIn('id', (array) $this->input('roles', []))->exists()),
-                'required', 'integer', Rule::exists('institutions', 'id')->whereNull('deleted_at'),
+                Rule::excludeIf($isNationalAdmin || (!$isLocalAdmin && !$roleNames->contains('Evaluador'))),
+                $isLocalAdmin ? 'required' : 'nullable',
+                'integer', Rule::exists('institutions', 'id')->whereNull('deleted_at'),
             ],
         ];
     }

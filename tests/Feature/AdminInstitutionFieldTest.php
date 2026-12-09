@@ -11,6 +11,25 @@ class AdminInstitutionFieldTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_super_admin_can_assign_an_institution_when_creating_or_editing_an_evaluator(): void
+    {
+        $evaluator = Role::findOrCreate('Evaluador', 'web');
+        $operator = User::factory()->create()->assignRole(Role::findOrCreate('Super Admin', 'web'));
+        $this->actingAs($operator);
+        $state = DB::table('states')->insertGetId(['name' => 'Estado prueba', 'abbreviation' => 'PR']);
+        $first = DB::table('institutions')->insertGetId(['name' => 'Sede A', 'state_id' => $state]);
+        $second = DB::table('institutions')->insertGetId(['name' => 'Sede B', 'state_id' => $state]);
+        $data = ['name' => 'Evaluador prueba', 'email' => 'evaluator-field@example.test', 'password' => 'TestPassword123', 'roles' => [$evaluator->id]];
+
+        $this->post(route('security.users.store'), $data + ['institution_id' => 999999])->assertSessionHasErrors('institution_id');
+        $this->post(route('security.users.store'), $data + ['institution_id' => $first])->assertSessionHasNoErrors()->assertRedirect();
+        $user = User::where('email', $data['email'])->firstOrFail();
+        $this->assertTrue($user->hasRole('Evaluador'));
+        $this->assertEquals($first, $user->institution_id);
+        $this->put(route('security.users.update', $user), $data + ['id' => $user->id, 'institution_id' => $second])->assertSessionHasNoErrors();
+        $this->assertEquals($second, $user->fresh()->institution_id);
+    }
+
     public function test_national_admin_does_not_require_an_institution_and_preserves_access_controls(): void
     {
         Role::findOrCreate('Super Admin', 'web');

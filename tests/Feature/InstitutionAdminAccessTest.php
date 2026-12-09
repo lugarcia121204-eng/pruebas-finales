@@ -53,6 +53,45 @@ class InstitutionAdminAccessTest extends TestCase
         $this->get(route('admin.dashboard',['institution_id'=>$b->id]))->assertOk()->assertInertia(fn(Assert $p)=>$p->has('institutions.data',0));
     }
 
+    public function test_administrators_can_create_evaluators_with_their_respective_institution_rules(): void
+    {
+        [$local, $first, $second, , $evaluators] = $this->fixture();
+        $nationalRole = Role::findOrCreate('Admin Nacional', 'web');
+        $national = User::factory()->create()->assignRole($nationalRole);
+        $otherNational = User::factory()->create()->assignRole($nationalRole);
+        $payload = [
+            'name' => 'Evaluador de prueba',
+            'email' => 'evaluador-local@example.test',
+            'password' => 'ClaveSegura123',
+            'institution_id' => $second->id,
+            'roles' => [Role::findByName('Super Admin')->id],
+        ];
+
+        $this->actingAs($local)->get(route('admin.evaluators.create'))->assertInertia(fn (Assert $page) => $page
+            ->component('SuperAdmin/Security/Users/Create')->where('evaluatorOnly', true)->where('fixedInstitution', $first->name));
+        $this->post(route('admin.evaluators.store'), $payload)->assertRedirect(route('admin.evaluators.index'));
+        $localEvaluator = User::where('email', $payload['email'])->firstOrFail();
+        $this->assertEquals($first->id, $localEvaluator->institution_id);
+        $this->assertSame(['Evaluador'], $localEvaluator->getRoleNames()->all());
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check($payload['password'], $localEvaluator->password));
+        $this->post(route('admin.evaluators.store'), $payload)->assertSessionHasErrors('email');
+        $this->post(route('national-review.evaluators.store'), $payload)->assertForbidden();
+        $this->assertFalse($localEvaluator->hasVerifiedEmail());
+        $this->actingAs($evaluators[0])->post(route('admin.evaluators.store'), $payload)->assertForbidden();
+
+        $payload['email'] = 'evaluador-nacional@example.test';
+        $this->actingAs($national)->get(route('national-review.evaluators.create'))->assertInertia(fn (Assert $page) => $page
+            ->where('evaluatorOnly', true)->has('institutions', 2));
+        $this->post(route('national-review.evaluators.store'), [...$payload, 'institution_id' => null])->assertSessionHasErrors('institution_id');
+        $this->post(route('national-review.evaluators.store'), $payload)->assertRedirect(route('national-review.evaluators.index'));
+        $nationalEvaluator = User::where('email', $payload['email'])->firstOrFail();
+        $this->assertEquals($second->id, $nationalEvaluator->institution_id);
+        $this->assertSame(['Evaluador'], $nationalEvaluator->getRoleNames()->all());
+        $this->get(route('national-review.evaluators.index'))->assertInertia(fn (Assert $page) => $page
+            ->has('users.data', 1)->where('users.data.0.id', $nationalEvaluator->id));
+        $this->actingAs($otherNational)->get(route('national-review.evaluators.index'))->assertInertia(fn (Assert $page) => $page->has('users.data', 0));
+    }
+
     public function test_cross_institution_links_assignments_files_verdicts_and_recognitions_are_denied(): void
     {
         [$admin,$a,$b,$apps,$evaluators,$documents]=$this->fixture();

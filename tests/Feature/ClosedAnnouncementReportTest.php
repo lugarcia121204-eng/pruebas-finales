@@ -49,7 +49,15 @@ class ClosedAnnouncementReportTest extends TestCase
             $this->assertStringStartsWith('%PDF-', $response->getContent());
             $this->assertStringContainsString('attachment;', $response->headers->get('Content-Disposition'));
         }
-        $this->actingAs($admin)->get($localPdf)->assertOk();
+        $localEvaluator = User::factory()->create(['name' => 'Evaluador Local de Prueba']);
+        $otherEvaluator = User::factory()->create(['name' => 'Evaluador Externo de Prueba']);
+        \App\Models\Evaluation::create(['application_id' => $applications[4]->id, 'evaluator_id' => $localEvaluator->id, 'status' => 'rejected']);
+        \App\Models\Evaluation::create(['application_id' => $applications[2]->id, 'evaluator_id' => $otherEvaluator->id, 'status' => 'approved']);
+        $localContent = $this->actingAs($admin)->get($localPdf)->assertOk()->getContent();
+        preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $localContent, $streams);
+        $localText = implode("\n", array_map(fn ($stream) => @gzuncompress($stream) ?: '', $streams[1]));
+        $this->assertStringContainsString('(Evaluador Local de Prueba) Tj', $localText);
+        $this->assertStringNotContainsString('(Evaluador Externo de Prueba) Tj', $localText);
         $this->get($nationalPdf)->assertForbidden();
         $this->actingAs($national)->get($nationalPdf)->assertOk();
         $this->get($localPdf)->assertForbidden();
@@ -62,6 +70,57 @@ class ClosedAnnouncementReportTest extends TestCase
         $this->get($url.'?national_page=1')->assertOk()->assertInertia(fn (Assert $page) => $page->missing('nationalApproved'));
         $this->actingAs($national)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->missing('localApproved')->where('nationalApproved.total', 1));
         $this->get($url.'?local_page=1')->assertOk()->assertInertia(fn (Assert $page) => $page->missing('localApproved'));
+        foreach ([$a->id => 'Titular A', $b->id => 'Titular B'] as $institutionId => $name) {
+            DB::table('academic_office_holder_changes')->insert(['institution_id' => $institutionId, 'name' => $name, 'created_at' => now()]);
+        }
+        $nationalHolderUrl = $url.'?tab=titular';
+        $this->get($nationalHolderUrl)->assertInertia(fn (Assert $page) => $page
+            ->missing('holderInstitutions')->where('academicOfficeHolder', null)
+            ->where('canChangeAcademicOfficeHolder', true)->where('canManageAcademicOfficeHolders', true));
+        $holderUpdate = route('reports.closed-announcements.academic-office-holder.update');
+        $this->patch($holderUpdate, ['name' => 'Titular ajeno', 'holder_institution_id' => $b->id])->assertSessionHasErrors('holder_institution_id');
+        $this->from($nationalHolderUrl)->patch($holderUpdate, ['name' => 'Titular nacional inicial'])
+            ->assertStatus(303)->assertRedirect($nationalHolderUrl);
+        $this->actingAs($admin)->get($nationalHolderUrl)->assertInertia(fn (Assert $page) => $page
+            ->where('academicOfficeHolder', 'Titular A')->has('academicOfficeHolderHistory.data', 1)
+            ->where('canManageAcademicOfficeHolders', true));
+        $this->actingAs($super)->get($nationalHolderUrl)->assertInertia(fn (Assert $page) => $page
+            ->missing('holderInstitutions')->where('academicOfficeHolder', 'Titular nacional inicial')
+            ->where('canChangeAcademicOfficeHolder', true)->where('canManageAcademicOfficeHolders', true));
+        $this->patch($holderUpdate, ['name' => 'Titular no permitido', 'holder_institution_id' => $b->id])
+            ->assertSessionHasErrors('holder_institution_id');
+        $this->from($nationalHolderUrl)->patch($holderUpdate, ['name' => 'Nuevo titular nacional'])
+            ->assertStatus(303)->assertRedirect($nationalHolderUrl);
+        $this->get($nationalHolderUrl)->assertInertia(fn (Assert $page) => $page
+            ->where('academicOfficeHolder', 'Nuevo titular nacional')->has('academicOfficeHolderHistory.data', 2));
+        $this->assertDatabaseHas('academic_office_holder_changes', ['institution_id' => $b->id, 'name' => 'Titular B']);
+        $this->assertDatabaseCount('academic_office_holder_changes', 2);
+        $nationalContent = $this->get($nationalPdf)->assertOk()->getContent();
+        preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $nationalContent, $nationalStreams);
+        $nationalText = implode("\n", array_map(fn ($stream) => @gzuncompress($stream) ?: '', $nationalStreams[1]));
+        $this->assertSame(2, substr_count($nationalText, 'Nuevo titular nacional) Tj'));
+        $nationalEntry = DB::table('national_academic_office_holder_changes')->where('name', 'Nuevo titular nacional')->first();
+        $nationalEdit = route('reports.closed-announcements.academic-office-holder.edit', $nationalEntry->id);
+        $nationalDelete = route('reports.closed-announcements.academic-office-holder.destroy', $nationalEntry->id);
+        $this->actingAs($national)->from($nationalHolderUrl)->patch($nationalEdit, ['name' => 'Titular nacional corregido'])
+            ->assertStatus(303);
+        $this->assertDatabaseHas('national_academic_office_holder_changes', [
+            'id' => $nationalEntry->id, 'name' => 'Titular nacional corregido', 'created_at' => $nationalEntry->created_at,
+        ]);
+        $this->actingAs($super)->delete($nationalDelete)->assertStatus(303)->assertRedirect($nationalHolderUrl);
+        $this->get($nationalHolderUrl)->assertInertia(fn (Assert $page) => $page
+            ->where('academicOfficeHolder', 'Titular nacional inicial')->has('academicOfficeHolderHistory.data', 1));
+        $this->assertDatabaseHas('academic_office_holder_changes', ['institution_id' => $b->id, 'name' => 'Titular B']);
+        $this->actingAs($admin)->from($url.'?tab=titular')->patch($holderUpdate, ['name' => 'Titular actualizado por sede'])
+            ->assertStatus(303);
+        $this->actingAs($super)->get($url)->assertInertia(fn (Assert $page) => $page
+            ->has('localReportInstitutions', 2)->where('localReportInstitutions.0.id', $a->id));
+        $institutionPdf = $this->get($localPdf.'?institution_id='.$a->id)->assertOk()->getContent();
+        preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $institutionPdf, $institutionStreams);
+        $institutionText = implode("\n", array_map(fn ($stream) => @gzuncompress($stream) ?: '', $institutionStreams[1]));
+        $this->assertSame(2, substr_count($institutionText, 'Titular actualizado por sede) Tj'));
+        $this->assertStringContainsString('(Evaluador Local de Prueba) Tj', $institutionText);
+        $this->assertStringNotContainsString('(Evaluador Externo de Prueba) Tj', $institutionText);
         $this->actingAs($otherNational)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->missing('localApproved')->where('nationalApproved.total', 1));
         $admin->update(['institution_id' => null]);
         $this->actingAs($admin)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->has('announcements', 0)->where('localApproved.total', 0)->missing('nationalApproved'));
@@ -86,6 +145,112 @@ class ClosedAnnouncementReportTest extends TestCase
         $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->has('announcements', 1)->where('localApproved.total', 1)->where('nationalApproved.total', 0));
         Announcement::create(['name' => 'Otra cerrada', 'status' => 'cerrada']);
         $this->get($url.'?announcement_id='.$announcement->id)->assertOk()->assertInertia(fn (Assert $page) => $page->has('announcements', 2)->where('localApproved.total', 1));
+    }
+
+    public function test_local_academic_office_holder_history_is_scoped_to_the_institution(): void
+    {
+        foreach (['Admin', 'Admin Nacional'] as $role) {
+            Role::findOrCreate($role, 'web');
+        }
+        $state = DB::table('states')->insertGetId(['name' => 'Prueba', 'abbreviation' => 'PR']);
+        $first = Institution::create(['name' => 'Sede A', 'state_id' => $state]);
+        $second = Institution::create(['name' => 'Sede B', 'state_id' => $state]);
+        $admin = User::factory()->create(['institution_id' => $first->id])->assignRole('Admin');
+        $other = User::factory()->create(['institution_id' => $second->id])->assignRole('Admin');
+        $national = User::factory()->create(['institution_id' => $first->id])->assignRole('Admin Nacional');
+        $unassigned = User::factory()->create()->assignRole('Admin');
+        $index = route('reports.closed-announcements', ['tab' => 'titular']);
+        $update = route('reports.closed-announcements.academic-office-holder.update');
+
+        $this->actingAs($admin)->from($index)->patch($update, ['name' => '   '])->assertSessionHasErrors('name');
+        foreach (['Primer Titular', 'Nuevo Titular', 'Nuevo Titular'] as $name) {
+            $this->from($index)->patch($update, ['name' => $name, 'institution_id' => $second->id])
+                ->assertStatus(303)->assertRedirect($index);
+        }
+
+        $this->get($index)->assertInertia(fn (Assert $page) => $page
+            ->where('academicOfficeHolder', 'Nuevo Titular')
+            ->has('academicOfficeHolderHistory.data', 2)
+            ->where('academicOfficeHolderHistory.data.0.name', 'Nuevo Titular')
+            ->where('academicOfficeHolderHistory.data.1.name', 'Primer Titular'));
+        $this->get($index.'&holder_search=primer&holder_rows=5')->assertInertia(fn (Assert $page) => $page
+            ->where('academicOfficeHolder', 'Nuevo Titular')
+            ->where('academicOfficeHolderHistory.per_page', 5)
+            ->has('academicOfficeHolderHistory.data', 1)
+            ->where('academicOfficeHolderHistory.data.0.name', 'Primer Titular'));
+        $this->get($index.'&holder_search=%25')->assertInertia(fn (Assert $page) => $page
+            ->has('academicOfficeHolderHistory.data', 0));
+
+        $currentId = DB::table('academic_office_holder_changes')->where('name', 'Nuevo Titular')->value('id');
+        $edit = route('reports.closed-announcements.academic-office-holder.edit', $currentId);
+        $delete = route('reports.closed-announcements.academic-office-holder.destroy', $currentId);
+        $this->actingAs($other)->get($index)->assertInertia(fn (Assert $page) => $page
+            ->where('academicOfficeHolder', null)->has('academicOfficeHolderHistory.data', 0));
+        $this->delete($delete)->assertNotFound();
+        $this->patch($edit, ['name' => 'Nombre ajeno'])->assertNotFound();
+        $this->actingAs($national)->get($index)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('nationalApproved')
+            ->where('canViewAcademicOfficeHolders', true)
+            ->missing('holderInstitutions')
+            ->where('academicOfficeHolder', null)
+            ->has('academicOfficeHolderHistory.data', 0));
+        $this->patch($update, ['name' => 'Otro Titular', 'holder_institution_id' => $first->id])->assertSessionHasErrors('holder_institution_id');
+        $this->delete($delete)->assertNotFound();
+        $this->actingAs($unassigned)->patch($update, ['name' => 'Otro Titular'])->assertForbidden();
+        $this->assertDatabaseCount('academic_office_holder_changes', 2);
+
+        $registeredAt = DB::table('academic_office_holder_changes')->where('id', $currentId)->value('created_at');
+        $this->actingAs($admin)->from($index)->patch($edit, ['name' => ''])->assertSessionHasErrorsIn('holderEdit', 'name');
+        $this->from($index)->patch($edit, ['name' => 'Titular corregido'])->assertRedirect($index);
+        $this->get($index)->assertInertia(fn (Assert $page) => $page
+            ->where('academicOfficeHolder', 'Titular corregido')
+            ->has('academicOfficeHolderHistory.data', 2));
+        $this->assertDatabaseHas('academic_office_holder_changes', ['id' => $currentId, 'name' => 'Titular corregido', 'created_at' => $registeredAt]);
+
+        $closed = Announcement::create(['name' => 'Cerrada', 'status' => 'cerrada']);
+        Application::create(['user_id' => $admin->id, 'announcement_id' => $closed->id, 'status' => 'approved']);
+        $download = route('reports.closed-announcements.pdf', ['announcement' => $closed->id, 'stage' => 'local']);
+        $content = $this->actingAs($admin)->get($download)->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/%PDF-/', $content);
+
+        $this->delete($delete, ['holder_search' => 'primer'])->assertStatus(303)
+            ->assertRedirect(route('reports.closed-announcements', ['holder_search' => 'primer', 'tab' => 'titular']));
+        $this->get($index)->assertInertia(fn (Assert $page) => $page
+            ->where('academicOfficeHolder', 'Primer Titular')
+            ->has('academicOfficeHolderHistory.data', 1));
+        $this->assertDatabaseMissing('academic_office_holder_changes', ['id' => $currentId]);
+    }
+
+    public function test_local_pdf_writes_the_configured_holder_in_both_locations(): void
+    {
+        $pdf = new \App\Services\ApprovedReportPdf(new Announcement(), 'local', 'Prueba', 'Nuevo Titular');
+        $pdf->SetCompression(false);
+
+        $this->assertSame(2, substr_count($pdf->render(collect()), 'Nuevo Titular) Tj'));
+    }
+
+    public function test_local_signatures_list_each_evaluator_who_finished_once(): void
+    {
+        $applications = collect([
+            [1, 'Eva Final', 'approved'],
+            [1, 'Eva Final', 'rejected'],
+            [2, 'Elena Final', 'rejected'],
+            [3, 'Eva Pendiente', 'pending'],
+        ])->map(function (array $entry) {
+            [$id, $name, $status] = $entry;
+            $evaluation = new \App\Models\Evaluation(['evaluator_id' => $id, 'status' => $status]);
+            $evaluation->setRelation('evaluator', new User(['name' => $name]));
+
+            return (new Application())->setRelation('user', null)->setRelation('evaluations', collect([$evaluation]));
+        });
+        $pdf = new \App\Services\ApprovedReportPdf(new Announcement(), 'local', 'Prueba');
+        $pdf->SetCompression(false);
+        $content = $pdf->render($applications);
+        $signatures = explode('(Firmas de las Personas Evaluadoras) Tj', $content, 2)[1];
+
+        $this->assertSame(1, substr_count($signatures, '(Eva Final) Tj'));
+        $this->assertSame(1, substr_count($signatures, '(Elena Final) Tj'));
+        $this->assertStringNotContainsString('(Eva Pendiente) Tj', $signatures);
     }
 
     public function test_acta_date_and_time_follow_each_export_in_mexico_city(): void
@@ -138,9 +303,9 @@ class ClosedAnnouncementReportTest extends TestCase
         }
         $pdf = new \App\Services\ApprovedReportPdf($announcement, 'local', 'Todas las instituciones');
         $pdf->SetCompression(false);
-        $content = $pdf->render(collect(array_fill(0, 65, $application)));
+        $content = $pdf->render(collect(array_fill(0, 100, $application)));
         $this->assertGreaterThan(2, $pdf->PageNo());
-        $this->assertSame(65, substr_count($content, '(Participante actual) Tj'));
-        $this->assertSame(65, substr_count($content, '(37) Tj'));
+        $this->assertSame(100, substr_count($content, '(Participante actual) Tj'));
+        $this->assertSame(100, substr_count($content, '(37) Tj'));
     }
 }

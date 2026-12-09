@@ -38,8 +38,11 @@ const form = useForm({
 
 const isNationalAdmin = computed(() => props.roles.some(role => role.name === 'Admin Nacional' && form.roles.some(id => String(id) === String(role.id))));
 const isAdmin = computed(() => !isNationalAdmin.value && props.roles.some(role => role.name === 'Admin' && form.roles.some(id => String(id) === String(role.id))));
+const isEvaluator = computed(() => props.roles.some(role => role.name === 'Evaluador' && form.roles.some(id => String(id) === String(role.id))));
+const acceptsInstitution = computed(() => !isNationalAdmin.value && (isAdmin.value || isEvaluator.value));
 watch(isNationalAdmin, () => form.clearErrors('institution_id'));
 watch(isAdmin, () => form.clearErrors('institution_id'));
+watch(acceptsInstitution, () => form.clearErrors('institution_id'));
 
 const clearError = (field) => {
     if (form.errors[field]) {
@@ -73,7 +76,7 @@ const submit = () => {
     // Si todo está correcto, mostrar alerta de cargando y enviar
     alertaCargando('Actualizando', 'Por favor espera...');
     
-    form.transform(data => isAdmin.value ? data : Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'institution_id'))).put(route(`${props.routeName}update`, form.id), {
+    form.transform(({ institution_id, ...data }) => acceptsInstitution.value ? { ...data, institution_id } : data).put(route(`${props.routeName}update`, form.id), {
         onSuccess: () => {
             cerrarAlerta();
             alertaExito('¡Éxito!', 'Usuario actualizado correctamente');
@@ -164,7 +167,7 @@ const submit = () => {
                             </div>
                             <p v-if="form.errors.password" class="mt-1 text-sm text-red-600">{{ form.errors.password }}</p>
                         <div class="mt-6">
-                            <label for="admin-institution" class="block mb-2 font-medium text-gray-900 dark:text-slate-100">Institución del administrador: <span v-if="isAdmin" class="text-red-500">*</span></label>
+                            <label for="admin-institution" class="block mb-2 font-medium text-gray-900 dark:text-slate-100">{{ isEvaluator && !isAdmin ? 'Institución del evaluador' : 'Institución del administrador' }} <span v-if="isAdmin" class="text-red-500">*</span></label>
                             <VueSelect
                                 input-id="admin-institution"
                                 v-model="form.institution_id"
@@ -172,7 +175,7 @@ const submit = () => {
                                 :reduce="institution => institution.id"
                                 label="name"
                                 :placeholder="isNationalAdmin ? 'No aplica para Admin Nacional' : 'Buscar o seleccionar una institución...'"
-                                :disabled="isNationalAdmin"
+                                :disabled="!acceptsInstitution"
                                 :clearable="false"
                                 class="institution-select"
                                 :class="{ 'institution-select-error': form.errors.institution_id }"

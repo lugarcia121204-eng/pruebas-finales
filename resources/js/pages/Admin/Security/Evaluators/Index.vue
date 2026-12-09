@@ -1,5 +1,6 @@
 <script setup>
-import { Head, router } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
+import { UserPlus } from 'lucide-vue-next';
 import DynamicLayout from '@/layouts/DynamicLayout.vue';
 import Pagination from '@/Shared/Pagination.vue';
 import { ref, watch, onUnmounted } from 'vue';
@@ -15,6 +16,7 @@ const props = defineProps({
     filters: { type: Object, required: true },
     registrationLink: { type: String, required: true },
     indexRoute: { type: String, default: 'admin.evaluators.index' },
+    createRoute: String,
     canDelete: { type: Boolean, default: true },
     listDescription: { type: String, default: '' },
 });
@@ -101,7 +103,11 @@ const deleteUser = async (id, name) => {
                         <span class="text-gray-900 font-semibold">Evaluadores</span>
                     </div>
                 </div>
-                <div class="flex w-full md:w-auto">
+                <div class="flex w-full flex-wrap gap-2 md:w-auto">
+                    <Link v-if="createRoute" :href="route(createRoute)" class="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--institutional-primary)] px-4 py-2.5 font-medium text-white transition hover:bg-[#0f2347] md:w-auto">
+                        <UserPlus class="h-5 w-5" aria-hidden="true" />
+                        Agregar Evaluador
+                    </Link>
                     <button @click="copyRegistrationLink" class="w-full md:w-auto justify-center px-4 py-2.5 bg-[var(--institutional-primary)] text-white rounded-lg hover:bg-[#0f2347] transition flex items-center gap-2 font-medium cursor-pointer">
                         <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor">
                             <path d="M360-240q-33 0-56.5-23.5T280-320v-480q0-33 23.5-56.5T360-880h360q33 0 56.5 23.5T800-800v480q0 33-23.5 56.5T720-240H360Zm0-80h360v-480H360v480ZM200-80q-33 0-56.5-23.5T120-160v-560h80v560h440v80H200Zm160-240v-480 480Z"/>

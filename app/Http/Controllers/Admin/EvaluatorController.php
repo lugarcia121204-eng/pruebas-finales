@@ -16,6 +16,7 @@ class EvaluatorController extends Controller
      */
     public function index(Request $request)
     {
+        $createRoute = $request->user()->hasRole('Admin') && $request->user()->institution ? 'admin.evaluators.create' : null;
         $search = $request->input('search');
         $rows = $request->input('rows', 10);
         $sortField = $request->input('sort_field', 'created_at');
@@ -31,6 +32,7 @@ class EvaluatorController extends Controller
                 'users' => [],
                 'filters' => $request->all(['search', 'rows', 'sort_field', 'sort_direction']),
                 'registrationLink' => route('register.evaluator'),
+                'createRoute' => $createRoute,
             ]);
         }
 
@@ -52,6 +54,7 @@ class EvaluatorController extends Controller
             'users' => UserResource::collection($usuarios),
             'filters' => $request->all(['search', 'rows', 'sort_field', 'sort_direction']),
             'registrationLink' => route('register.evaluator'),
+            'createRoute' => $createRoute,
         ]);
     }
 

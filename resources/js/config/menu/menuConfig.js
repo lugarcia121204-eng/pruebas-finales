@@ -92,7 +92,14 @@ const getCatalogItems = (routePrefix) => [
 // Incluye Dashboard como primer item de cada sección.
 // ─────────────────────────────────────────────────────────────────────────────
 export const roleMenuItems = {
-    "Admin Nacional": [{ label: "Reportes", route: "reports.closed-announcements", icon: mdiClipboardTextOutline, iconName: "ClipboardList" }, { label: "Panel principal", route: "national-review.dashboard", icon: mdiHome }, { label: "Solicitudes nacionales", route: "national-review.index", icon: mdiFileDocumentMultiple }, { label: "Reconocimientos de docentes", route: "national-review.recognitions.index", icon: mdiStar }, { label: "Reconocimientos de evaluadores", route: "national-review.evaluator-recognitions.index", icon: mdiStar, iconName: "Award" }, { label: "Evaluadores", route: "national-review.evaluators.index", icon: mdiAccount, iconName: "Users" }],
+    "Admin Nacional": [
+        { label: "Reportes", route: "reports.closed-announcements", icon: mdiClipboardTextOutline, iconName: "ClipboardList" },
+        { label: "Panel principal", route: "national-review.dashboard", icon: mdiHome },
+        { label: "Solicitudes nacionales", route: "national-review.index", icon: mdiFileDocumentMultiple },
+        { label: "Reconocimientos de docentes", route: "national-review.recognitions.index", icon: mdiStar },
+        { label: "Reconocimientos de evaluadores", route: "national-review.evaluator-recognitions.index", icon: mdiStar, iconName: "Award" },
+        { label: "Evaluadores", route: "national-review.evaluators.index", icon: mdiAccount, iconName: "Users" },
+    ],
     Admin: [
         { label: "Reportes", route: "reports.closed-announcements", icon: mdiClipboardTextOutline, iconName: "ClipboardList" },
         { label: "Chat de la sede", route: "institution-chat.index", icon: mdiAccountSupervisor, iconName: "MessageCircle" },
@@ -113,7 +120,7 @@ export const roleMenuItems = {
             icon: mdiSecurity,
             items: [
                 {
-                    label: "Usuarios",
+                    label: "Evaluadores",
                     route: "admin.evaluators.index",
                     icon: mdiAccount,
                     permission: "users.index",

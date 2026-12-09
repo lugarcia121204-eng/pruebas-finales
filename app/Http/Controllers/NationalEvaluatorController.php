@@ -20,7 +20,8 @@ class NationalEvaluatorController extends Controller
         $assignedEvaluators = NationalEvaluation::select('evaluator_id')->whereHas('review', fn ($review) => $review
             ->where('administrator_id', $request->user()->id)
             ->whereHas('application', fn ($application) => $application->approved()->whereHas('announcement')));
-        $users = User::role('Evaluador')->whereIn('users.id', $assignedEvaluators)
+        $users = User::role('Evaluador')->where(fn ($query) => $query
+            ->whereIn('users.id', $assignedEvaluators)->orWhere('evaluator_created_by', $request->user()->id))
             ->with(['roles', 'institution'])
             ->when($filters['search'] ?? null, fn ($query, $search) => $query->where(fn ($match) => $match
                 ->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
@@ -32,8 +33,9 @@ class NationalEvaluatorController extends Controller
             'filters' => $filters,
             'registrationLink' => route('register.evaluator'),
             'indexRoute' => 'national-review.evaluators.index',
+            'createRoute' => 'national-review.evaluators.create',
             'canDelete' => false,
-            'listDescription' => 'Evaluadores asignados a tus solicitudes nacionales. Comparte el enlace para invitar a nuevos evaluadores a registrarse.',
+            'listDescription' => 'Evaluadores que registraste o que están asignados a tus solicitudes nacionales.',
         ]);
     }
 }
